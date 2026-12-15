@@ -23,6 +23,8 @@ coverage/
 *.sqlite
 *.sqlite3
 *.log
+*.egg-info/
+
 
 # Operating system files
 .DS_Store
