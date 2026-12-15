@@ -1,0 +1,7 @@
+[project]
+name = "smart-mirror-backend"
+version = "0.1.0"
+dependencies = ["fastapi", "uvicorn"]
+
+[project.optional-dependencies]
+test = ["pytest", "httpx"]
