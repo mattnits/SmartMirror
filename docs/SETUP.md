@@ -40,9 +40,10 @@ From `backend`:
 
 ```text
 uv run --locked pytest -q --cov=app --cov-branch --cov-report=term-missing --cov-fail-under=90
-uv run --locked ruff check . ../scripts
-uv run --locked ruff format --check . ../scripts
+uv run --locked ruff check . ../scripts --config pyproject.toml
+uv run --locked ruff format --check . ../scripts --config pyproject.toml
 uv run --locked mypy
+uv audit --locked
 ```
 
 From `frontend`:
@@ -52,13 +53,16 @@ npm run lint
 npm run format:check
 npm run build
 npm run typecheck
+npm run test
+npm run test:coverage
+npm audit --audit-level=high --include=dev
 ```
 
 In Windows PowerShell, use `npm.cmd` instead of `npm`. From the repository root,
 run `uv run --project backend --locked pre-commit run --all-files` to check
 tracked files.
 
-The frontend test suite and coverage checks have not been configured yet.
+Frontend coverage includes all src files. The initial 80% overall target is a development goal and CI threshold.
 
 ## Change dependencies
 

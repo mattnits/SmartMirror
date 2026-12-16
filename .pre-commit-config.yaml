@@ -16,13 +16,13 @@ repos:
     hooks:
       - id: ruff-check
         name: Ruff lint
-        entry: uv run --project backend --locked ruff check
+        entry: uv run --project backend --locked ruff check --config backend/pyproject.toml
         language: unsupported
         files: ^(backend|scripts)/.*\.py$
 
       - id: ruff-format
         name: Ruff format
-        entry: uv run --project backend --locked ruff format --check
+        entry: uv run --project backend --locked ruff format --check --config backend/pyproject.toml
         language: unsupported
         files: ^(backend|scripts)/.*\.py$
 
