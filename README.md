@@ -4,6 +4,48 @@ A custom-built smart mirror powered by a Raspberry Pi, designed to provide a cen
 
 The project is being developed from scratch, with a focus on modularity, privacy, maintainability, and ease of use.
 
+## Development quick start
+
+Use uv 0.13.15 and Node.js 24.24.0. The version files pin Python 3.14.11 and Node.js 24.24.0. No Raspberry Pi hardware or external API credentials are needed for the current scaffold.
+
+From the repository root, run the setup script. It checks the required tool versions and installs the locked backend and frontend dependencies.
+
+Windows PowerShell:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup.ps1
+```
+
+Linux Bash:
+
+```bash
+bash -n scripts/setup.sh
+bash scripts/setup.sh
+```
+
+Start both development servers from the repository root:
+
+```text
+uv run --project backend --locked python scripts/dev.py
+```
+
+Open `http://127.0.0.1:5173`. The backend health endpoint is
+`http://127.0.0.1:8000/api/health`. Press Ctrl+C to stop both servers.
+
+See [Developer setup](docs/SETUP.md) and
+[Configuration](docs/CONFIG.md) for more detail.
+
+Start the backend and frontend in separate terminals from their respective directories:
+
+```text
+backend:  uv run --locked uvicorn app.main:app --reload
+frontend: npm run dev
+```
+
+On Windows PowerShell, use `npm.cmd run dev`. Open the URL printed by Vite. The backend health endpoint is `http://127.0.0.1:8000/api/health`.
+
+`SMART_MIRROR_LOG_LEVEL` is optional and defaults to `INFO`.
+
 ## Features
 
 ### Planned Features
@@ -34,16 +76,16 @@ The backend manages application state, external integrations, hardware communica
 
 ## Technology Stack
 
-| Component | Technology |
-|---|---|
-| Frontend | React, TypeScript, Vite |
-| Backend | Python, FastAPI |
-| Database | SQLite, SQLAlchemy |
-| Communication | REST API, WebSockets |
-| Operating System | Raspberry Pi OS |
-| Display | Chromium Kiosk Mode |
-| Version Control | Git, GitHub |
-| CI/CD | GitHub Actions |
+| Component        | Technology              |
+| ---------------- | ----------------------- |
+| Frontend         | React, TypeScript, Vite |
+| Backend          | Python, FastAPI         |
+| Database         | SQLite, SQLAlchemy      |
+| Communication    | REST API, WebSockets    |
+| Operating System | Raspberry Pi OS         |
+| Display          | Chromium Kiosk Mode     |
+| Version Control  | Git, GitHub             |
+| CI/CD            | GitHub Actions          |
 
 ## Hardware
 

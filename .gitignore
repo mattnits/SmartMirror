@@ -10,6 +10,8 @@ __pycache__/
 .ruff_cache/
 .coverage
 htmlcov/
+.mypy_cache/
+.coverage.*
 
 # Frontend
 node_modules/
@@ -24,6 +26,9 @@ coverage/
 *.sqlite3
 *.log
 *.egg-info/
+*.sqlite-*
+*.sqlite3-*
+*.log.*
 
 
 # Operating system files
@@ -31,5 +36,6 @@ coverage/
 Thumbs.db
 Desktop.ini
 
+# Other
 AGENTS.md
 notes.txt

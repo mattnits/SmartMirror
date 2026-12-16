@@ -1,0 +1,41 @@
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+        args: [--markdown-linebreak-ext=md]
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-json
+        exclude: ^frontend/tsconfig.*\.json$
+      - id: check-merge-conflict
+      - id: detect-private-key
+      - id: check-added-large-files
+
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: Ruff lint
+        entry: uv run --project backend --locked ruff check
+        language: unsupported
+        files: ^(backend|scripts)/.*\.py$
+
+      - id: ruff-format
+        name: Ruff format
+        entry: uv run --project backend --locked ruff format --check
+        language: unsupported
+        files: ^(backend|scripts)/.*\.py$
+
+      - id: frontend-lint
+        name: Frontend lint
+        entry: npm --prefix frontend run lint
+        language: unsupported
+        files: ^frontend/.*\.(js|jsx|ts|tsx)$
+        pass_filenames: false
+
+      - id: frontend-format
+        name: Frontend format
+        entry: npm --prefix frontend run format:check
+        language: unsupported
+        files: ^frontend/.*\.(ts|tsx)$
+        pass_filenames: false
