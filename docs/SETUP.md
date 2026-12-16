@@ -39,9 +39,10 @@ The frontend is at `http://127.0.0.1:5173`. The backend health endpoint is at
 From `backend`:
 
 ```text
-uv run --locked pytest -q
+uv run --locked pytest -q --cov=app --cov-branch --cov-report=term-missing --cov-fail-under=90
 uv run --locked ruff check . ../scripts
 uv run --locked ruff format --check . ../scripts
+uv run --locked mypy
 ```
 
 From `frontend`:
@@ -50,6 +51,7 @@ From `frontend`:
 npm run lint
 npm run format:check
 npm run build
+npm run typecheck
 ```
 
 In Windows PowerShell, use `npm.cmd` instead of `npm`. From the repository root,

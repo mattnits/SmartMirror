@@ -5,7 +5,14 @@ requires-python = ">=3.14,<3.15"
 dependencies = ["fastapi", "uvicorn"]
 
 [dependency-groups]
-dev = ["pytest", "httpx", "ruff==0.17.7", "pre-commit==4.7.0"]
+dev = [
+    "pytest",
+    "httpx",
+    "mypy==2.4.1",
+    "ruff==0.17.7",
+    "pre-commit==4.7.0",
+    "pytest-cov==7.1.0",
+]
 
 [tool.uv]
 required-environments = [
@@ -20,3 +27,8 @@ build-backend = "setuptools.build_meta"
 
 [tool.ruff]
 line-length = 88
+
+[tool.mypy]
+python_version = "3.14"
+strict = true
+files = ["app", "tests"]

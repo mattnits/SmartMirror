@@ -23,11 +23,13 @@ jobs:
       - name: Install backend
         run: uv sync --locked
       - name: Test backend
-        run: uv run --locked pytest -q
+        run: uv run --locked pytest -q --cov=app --cov-branch --cov-report=term-missing --cov-fail-under=90
       - name: Lint backend
         run: uv run --locked ruff check --config pyproject.toml . ../scripts
       - name: Check Python formatting
         run: uv run --locked ruff format --check --config pyproject.toml . ../scripts
+      - name: Type check backend
+        run: uv run --locked mypy
 
   frontend:
     runs-on: ubuntu-latest
