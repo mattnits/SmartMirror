@@ -34,5 +34,5 @@ app = FastAPI(lifespan=lifespan)
 
 
 @app.get("/api/health")
-async def example():
+async def example() -> dict[str, str]:
     return {"status": "ok"}
