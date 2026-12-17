@@ -2,7 +2,12 @@
 name = "smart-mirror-backend"
 version = "0.1.0"
 requires-python = ">=3.14,<3.15"
-dependencies = ["fastapi", "uvicorn"]
+dependencies = [
+    "alembic>=1.20.1",
+    "fastapi",
+    "sqlalchemy>=2.1.10",
+    "uvicorn",
+]
 
 [dependency-groups]
 dev = [

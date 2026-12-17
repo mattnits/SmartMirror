@@ -1,15 +1,16 @@
 # Configuration
 
-The current backend supports one environment variable:
+The backend supports these optional environment variables:
 
-| Variable                 | Default | Allowed values                                  |
-| ------------------------ | ------- | ----------------------------------------------- |
-| `SMART_MIRROR_LOG_LEVEL` | `INFO`  | `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` |
+- `SMART_MIRROR_LOG_LEVEL`: Defaults to `INFO`. Accepts `DEBUG`, `INFO`,
+  `WARNING`, `ERROR`, or `CRITICAL`.
+- `SMART_MIRROR_DB_PATH`: Defaults to `backend/data/smartmirror.db`. Sets the
+  location of the SQLite database file.
 
-It is optional. Set it in the terminal before starting the development
-servers if you want a different log level. The current application does not
-load `.env` files. No external API credentials or Raspberry Pi hardware are
-needed for the current scaffold.
+Set variables in the terminal before starting the backend. A relative database
+path is resolved from the `backend` directory, regardless of where the command
+is run. Absolute paths and `~` are also supported. The database location is
+configured, but the application does not use a persistent database yet.
 
-Keep any future credentials on the backend and outside version control.
-Document new variables here when the application starts using them.
+The application does not load `.env` files. Keep future credentials outside
+version control.

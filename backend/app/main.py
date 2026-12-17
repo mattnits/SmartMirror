@@ -23,10 +23,12 @@ def configure_logging(level: str) -> None:
 
 
 @asynccontextmanager
-async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = load_settings()
     configure_logging(settings.log_level)
+
     logger.info("Smart Mirror backend started")
+
     yield
 
 
