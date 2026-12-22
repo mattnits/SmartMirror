@@ -6,7 +6,7 @@ import {
     screen,
     waitFor,
 } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, expect, test, vi } from 'vitest'
 
 import { AdminDashboard } from './AdminDashboard'
@@ -134,4 +134,46 @@ test('turns confirmed on state off and uses the backend response', async () => {
         ),
     )
     expect(await screen.findByText('Power is: off')).toBeTruthy()
+})
+
+test('redirects to login when a power command receives 401', async () => {
+    vi.stubGlobal(
+        'fetch',
+        vi.fn(async (url: string, options?: RequestInit) => {
+            if (url === '/api/auth/session') {
+                return { ok: true, json: async () => ({ authenticated: true }) }
+            }
+            if (url === '/api/display/power' && options?.method === 'PUT') {
+                return {
+                    ok: false,
+                    status: 401,
+                    json: async () => ({ detail: 'Authentication required' }),
+                }
+            }
+            throw new Error(`Unexpected request: ${url}`)
+        }),
+    )
+    vi.stubGlobal('WebSocket', FakeWebSocket)
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    render(
+        <MemoryRouter initialEntries={['/admin']}>
+            <Routes>
+                <Route path="/admin" element={<AdminDashboard />} />
+                <Route path="/login" element={<p>Sign in</p>} />
+            </Routes>
+        </MemoryRouter>,
+    )
+
+    await waitFor(() => expect(FakeWebSocket.connections).toHaveLength(1))
+    act(() =>
+        FakeWebSocket.connections[0].emit({
+            type: 'display.power',
+            power: 'on',
+        }),
+    )
+    fireEvent.click(screen.getByRole('button', { name: /toggle power/i }))
+
+    expect(await screen.findByText('Sign in')).toBeTruthy()
+    expect(FakeWebSocket.connections[0].closed).toBe(true)
 })

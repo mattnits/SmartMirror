@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { getSession } from '../../api/auth'
 import { setDisplayPowerState } from '../../api/display'
+import { ApiError } from '../../api/errors'
 import type { DisplayState } from '../../api/types'
 import { LOGIN_ENDPOINT } from '../../urls'
 
@@ -76,6 +77,10 @@ export const AdminDashboard = () => {
             const state = await setDisplayPowerState(nextPower)
             setPowerState(state.power)
         } catch (error) {
+            if (error instanceof ApiError && error.status === 401) {
+                navigate(LOGIN_ENDPOINT, { replace: true })
+                return
+            }
             console.error(error)
         }
     }, [powerState])

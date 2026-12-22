@@ -30,5 +30,8 @@ def test_login_logout_and_expiry(monkeypatch: pytest.MonkeyPatch) -> None:
 
     expiring_token = sessions.login("example-test-password")
     assert expiring_token is not None
-    current_time[0] += 12 * 60 * 60
+    current_time[0] += 40 * 60
+    assert sessions.is_valid(expiring_token)
+
+    current_time[0] += 12 * 60 * 60 - 40 * 60
     assert not sessions.is_valid(expiring_token)
