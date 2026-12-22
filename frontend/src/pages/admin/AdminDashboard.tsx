@@ -11,7 +11,9 @@ import { LOGIN_ENDPOINT } from '../../urls'
 export const AdminDashboard = () => {
     const navigate = useNavigate()
 
-    const [hasPower, setHasPower] = useState<boolean>(false)
+    const [powerState, setPowerState] = useState<DisplayState>(
+        'unknown' as DisplayState,
+    )
 
     useEffect(() => {
         async function checkSession() {
@@ -28,21 +30,23 @@ export const AdminDashboard = () => {
 
     const onTogglePower = useCallback(async () => {
         try {
-            await setDisplayPowerState(
-                (hasPower ? 'on' : 'off') as unknown as DisplayState,
-            )
-            setHasPower(!hasPower)
+            let newState: DisplayState = 'on'
+            if (powerState !== 'unknown') {
+                newState = powerState === 'on' ? 'off' : 'on'
+            }
+            const state = await setDisplayPowerState(newState)
+            setPowerState(state.power)
         } catch (err) {
             console.error(err)
         }
-    }, [hasPower])
+    }, [powerState])
 
     return (
         <Grid sx={{ width: '100%', height: '100%' }}>
             <Grid>
                 <Button onClick={onTogglePower}>Toggle Power On</Button>
                 <Grid>
-                    <Typography>Power is: {hasPower ? 'On' : 'Off'}</Typography>
+                    <Typography>Power is: {powerState}</Typography>
                 </Grid>
             </Grid>
         </Grid>

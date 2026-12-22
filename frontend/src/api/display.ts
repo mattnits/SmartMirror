@@ -11,7 +11,9 @@ export async function getDisplayPowerState(): Promise<DisplayState> {
     return response.json()
 }
 
-export async function setDisplayPowerState(power: DisplayState): Promise<DisplayState> {
+export async function setDisplayPowerState(
+    power: DisplayState,
+): Promise<{ power: DisplayState }> {
     const response = await fetch(API_DISPLAY_POWER_PATH, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
