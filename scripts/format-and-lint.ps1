@@ -26,11 +26,14 @@ function Invoke-QualityStep {
     }
 }
 
-Invoke-QualityStep 'Sort Python imports' {
-    & uv run --project $backendDir --locked ruff check --config $ruffConfig --select I --fix $backendDir $scriptsDir
+Invoke-QualityStep 'Fix Python lint and imports' {
+    & uv run --project $backendDir --locked ruff check --config $ruffConfig --fix $backendDir $scriptsDir
 }
 Invoke-QualityStep 'Format Python' {
     & uv run --project $backendDir --locked ruff format --config $ruffConfig $backendDir $scriptsDir
+}
+Invoke-QualityStep 'Fix frontend lint' {
+    & npm --prefix $frontendDir run lint -- --fix
 }
 Invoke-QualityStep 'Format TypeScript' {
     & npm --prefix $frontendDir run format

@@ -11,7 +11,8 @@ from fastapi import (
 )
 from pydantic import BaseModel
 
-from app.api.routes.auth import COOKIE_NAME, require_admin, require_origin
+from app.api.routes.auth import require_admin, require_origin
+from app.core.constants import COOKIE_NAME
 from app.hardware.display import DisplayControllerError, Power
 from app.services.auth import SessionService
 from app.services.display import DisplayService

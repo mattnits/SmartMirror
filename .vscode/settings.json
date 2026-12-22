@@ -2,25 +2,33 @@
   "files.encoding": "utf8",
   "files.eol": "\n",
   "files.insertFinalNewline": true,
+  "files.trimFinalNewlines": true,
+  "files.trimTrailingWhitespace": true,
   "editor.formatOnSave": true,
   "editor.defaultFormatter": "esbenp.prettier-vscode",
   "[typescript]": {
     "editor.tabSize": 4,
     "editor.codeActionsOnSave": {
-      "source.sortImports": "always"
+      "source.sortImports": "always",
+      "source.fixAll.eslint": "always"
     }
   },
   "[typescriptreact]": {
     "editor.tabSize": 4,
     "editor.codeActionsOnSave": {
-      "source.sortImports": "always"
+      "source.sortImports": "always",
+      "source.fixAll.eslint": "always"
     }
   },
   "[python]": {
     "editor.defaultFormatter": "charliermarsh.ruff",
     "editor.codeActionsOnSave": {
-      "source.organizeImports.ruff": "always"
+      "source.organizeImports.ruff": "always",
+      "source.fixAll.ruff": "always"
     }
+  },
+  "[markdown]": {
+    "files.trimTrailingWhitespace": false
   },
   "python.defaultInterpreterPath": "${workspaceFolder}/backend/.venv",
   "eslint.workingDirectories": ["./frontend"],

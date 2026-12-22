@@ -4,11 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from app.core.config import (
-    SMART_MIRROR_BACKEND_PATH,
-    SMART_MIRROR_DB_PATH,
-    load_settings,
-)
+from app.core.config import load_settings
+from app.core.constants import SMART_MIRROR_BACKEND_PATH, SMART_MIRROR_DB_PATH
 
 
 def test_log_level_defaults_to_info(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -28,6 +28,11 @@ class RecordingDisplayController(MockDisplayController):
         await super().set_power(power)
 
 
+def assert_power_is(actual: Power | None, expected: Power) -> None:
+    """Check state after an await, which can change it outside mypy's view."""
+    assert actual is expected
+
+
 def test_start_wakes_display_then_automatically_enters_standby() -> None:
     async def exercise() -> None:
         controller = MockDisplayController()
@@ -41,7 +46,7 @@ def test_start_wakes_display_then_automatically_enters_standby() -> None:
             assert await updates.get() is Power.ON
 
             assert await asyncio.wait_for(updates.get(), timeout=1) is Power.OFF
-            assert controller.power is Power.OFF
+            assert_power_is(controller.power, Power.OFF)
             assert service.power is Power.OFF
         finally:
             service.unsubscribe(updates)
@@ -92,11 +97,11 @@ def test_manual_off_cancels_pending_standby_and_new_on_restarts_timer() -> None:
             assert controller.commands == [Power.ON, Power.OFF]
 
             await service.set_power(Power.ON)
-            assert service.power is Power.ON
+            assert_power_is(service.power, Power.ON)
             await asyncio.sleep(0.11)
             await service.set_power(Power.ON)
             await asyncio.sleep(0.11)
-            assert service.power is Power.ON
+            assert_power_is(service.power, Power.ON)
 
             updates = service.subscribe()
             try:
