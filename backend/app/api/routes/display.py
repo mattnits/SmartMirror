@@ -1,0 +1,110 @@
+import asyncio
+from typing import Literal, cast
+
+from fastapi import (
+    APIRouter,
+    HTTPException,
+    Request,
+    WebSocket,
+    WebSocketDisconnect,
+    status,
+)
+from pydantic import BaseModel
+
+from app.api.routes.auth import require_admin, require_origin
+from app.core.constants import COOKIE_NAME
+from app.hardware.display import DisplayControllerError, Power
+from app.services.auth import SessionService
+from app.services.display import DisplayService
+
+router = APIRouter(prefix="/api/display", tags=["display"])
+
+
+class PowerRequest(BaseModel):
+    power: Power
+
+
+class PowerResponse(BaseModel):
+    power: Power | Literal["unknown"]
+
+
+def display_service(request: Request) -> DisplayService:
+    return cast(DisplayService, request.app.state.display_service)
+
+
+def power_response(service: DisplayService) -> PowerResponse:
+    if service.power is None:
+        return PowerResponse(power="unknown")
+    return PowerResponse(power=service.power)
+
+
+@router.get("/power")
+async def read_power(request: Request) -> PowerResponse:
+    require_admin(request)
+    return power_response(display_service(request))
+
+
+@router.put("/power")
+async def set_power(
+    command: PowerRequest,
+    request: Request,
+) -> PowerResponse:
+    require_origin(request)
+    require_admin(request)
+
+    service = display_service(request)
+    try:
+        await service.set_power(command.power)
+    except DisplayControllerError as exc:
+        raise HTTPException(status_code=503, detail="Display command failed") from exc
+
+    return power_response(service)
+
+
+async def send_updates(
+    websocket: WebSocket,
+    updates: asyncio.Queue[Power | None],
+) -> None:
+    while True:
+        power = await updates.get()
+        await websocket.send_json(
+            {
+                "type": "display.power",
+                "power": power.value if power is not None else "unknown",
+            }
+        )
+
+
+async def wait_for_disconnect(websocket: WebSocket) -> None:
+    try:
+        while True:
+            await websocket.receive_text()
+    except WebSocketDisconnect:
+        pass
+
+
+@router.websocket("/events")
+async def display_events(websocket: WebSocket) -> None:
+    allowed = cast(str, websocket.app.state.admin_origin)
+    auth = cast(SessionService, websocket.app.state.sessions)
+
+    if websocket.headers.get("origin") != allowed or not auth.is_valid(
+        websocket.cookies.get(COOKIE_NAME)
+    ):
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
+
+    await websocket.accept()
+    service = cast(DisplayService, websocket.app.state.display_service)
+    updates = service.subscribe()
+
+    sender = asyncio.create_task(send_updates(websocket, updates))
+    receiver = asyncio.create_task(wait_for_disconnect(websocket))
+
+    try:
+        await asyncio.wait({sender, receiver}, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        sender.cancel()
+        receiver.cancel()
+        await asyncio.gather(sender, receiver, return_exceptions=True)
+        service.unsubscribe(updates)

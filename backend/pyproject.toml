@@ -2,7 +2,14 @@
 name = "smart-mirror-backend"
 version = "0.1.0"
 requires-python = ">=3.14,<3.15"
-dependencies = ["fastapi", "uvicorn"]
+dependencies = [
+    "alembic>=1.20.1",
+    "argon2-cffi>=25.1.0",
+    "fastapi",
+    "sqlalchemy>=2.1.10",
+    "uvicorn",
+    "websockets>=17.4",
+]
 
 [dependency-groups]
 dev = [
@@ -24,6 +31,10 @@ required-version = "==0.13.15"
 [build-system]
 requires = ["setuptools>=84.2.1"]
 build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["app", "app.*"]
+namespaces = false
 
 [tool.ruff]
 line-length = 88

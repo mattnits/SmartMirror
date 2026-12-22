@@ -1,25 +1,89 @@
 from __future__ import annotations
 
+import argparse
+import ipaddress
 import os
 import signal
 import subprocess
 import sys
 import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 BACKEND = ROOT / "backend"
 FRONTEND = ROOT / "frontend"
 
 
-def start(command: list[str], directory: Path) -> subprocess.Popen[bytes]:
+def read_env_file(path: Path) -> dict[str, str]:
+    if not path.is_file():
+        return {}
+
+    values: dict[str, str] = {}
+    for line_number, line in enumerate(
+        path.read_text(encoding="utf-8").splitlines(), 1
+    ):
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+
+        name, separator, value = line.partition("=")
+        name = name.strip()
+        if not separator or not name.isidentifier():
+            raise ValueError(f"Invalid setting in {path} on line {line_number}")
+
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        values[name] = value
+
+    return values
+
+
+def lan_host(override: str | None) -> str:
+    if override is None:
+        # Only the host comes from .env.lan; the browser uses Vite's port.
+        origin = read_env_file(BACKEND / ".env.lan").get(
+            "SMART_MIRROR_ADMIN_ORIGIN", ""
+        )
+        parsed = urlsplit(origin)
+        if parsed.scheme != "https" or parsed.hostname is None:
+            raise ValueError(
+                "Set an HTTPS SMART_MIRROR_ADMIN_ORIGIN in backend/.env.lan "
+                "or pass --host with your LAN IPv4 address"
+            )
+        override = parsed.hostname
+
+    try:
+        ipaddress.IPv4Address(override)
+    except ipaddress.AddressValueError as exc:
+        raise ValueError("--host must be a LAN IPv4 address") from exc
+    return override
+
+
+def tls_directory(override: Path | None) -> Path:
+    if override is not None:
+        return override
+
+    local_app_data = os.environ.get("LOCALAPPDATA")
+    if not local_app_data:
+        raise ValueError("Pass --tls-dir or set LOCALAPPDATA")
+    return Path(local_app_data) / "SmartMirror" / "tls"
+
+
+def start(
+    command: list[str], directory: Path, environment: dict[str, str]
+) -> subprocess.Popen[bytes]:
     if os.name == "nt":
         return subprocess.Popen(
             command,
             cwd=directory,
+            env=environment,
             creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,
         )
-    return subprocess.Popen(command, cwd=directory, start_new_session=True)
+    return subprocess.Popen(
+        command, cwd=directory, env=environment, start_new_session=True
+    )
 
 
 def stop(children: list[subprocess.Popen[bytes]]) -> None:
@@ -52,7 +116,72 @@ def stop(children: list[subprocess.Popen[bytes]]) -> None:
             child.wait()
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Start the Smart Mirror dev servers")
+    parser.add_argument(
+        "--lan-https", action="store_true", help="Serve Vite and the API over LAN HTTPS"
+    )
+    parser.add_argument(
+        "--host", help="LAN IPv4 address (defaults to backend/.env.lan)"
+    )
+    parser.add_argument(
+        "--tls-dir", type=Path, help="Directory with the local TLS files"
+    )
+    args = parser.parse_args(argv)
+
+    if not args.lan_https and (args.host or args.tls_dir):
+        parser.error("--host and --tls-dir require --lan-https")
+
+    environment = os.environ.copy()
+    for name, value in read_env_file(BACKEND / ".env").items():
+        environment.setdefault(name, value)
+
+    host = "127.0.0.1"
+    backend_port = 8000
+    scheme = "http"
+    backend_tls_options: list[str] = []
+
+    if args.lan_https:
+        try:
+            host = lan_host(args.host)
+            tls = tls_directory(args.tls_dir)
+            certificate = tls / "windows.crt"
+            private_key = tls / "windows.key"
+            root_ca = tls / "rootCA.crt"
+            for path in (certificate, private_key, root_ca):
+                if not path.is_file():
+                    raise ValueError(f"Missing TLS file: {path}")
+
+            credential_dir = environment.get("CREDENTIALS_DIRECTORY")
+            credential_path = Path(credential_dir) if credential_dir else None
+            if credential_path is not None and not credential_path.is_absolute():
+                credential_path = BACKEND / credential_path
+            if (
+                credential_path is None
+                or not (credential_path / "admin_password_hash").is_file()
+            ):
+                raise ValueError(
+                    "Set CREDENTIALS_DIRECTORY to a directory containing "
+                    "admin_password_hash in backend/.env"
+                )
+            environment["CREDENTIALS_DIRECTORY"] = str(credential_path)
+        except ValueError as exc:
+            parser.error(str(exc))
+
+        backend_port = 8443
+        scheme = "https"
+        environment["SMART_MIRROR_ADMIN_ORIGIN"] = f"https://{host}:5173"
+        environment["SMART_MIRROR_BACKEND_URL"] = f"https://{host}:8443"
+        environment["SMART_MIRROR_TLS_CERT"] = str(certificate)
+        environment["SMART_MIRROR_TLS_KEY"] = str(private_key)
+        environment["NODE_EXTRA_CA_CERTS"] = str(root_ca)
+        backend_tls_options = [
+            "--ssl-certfile",
+            str(certificate),
+            "--ssl-keyfile",
+            str(private_key),
+        ]
+
     children: list[subprocess.Popen[bytes]] = []
     try:
         backend_command = [
@@ -61,30 +190,32 @@ def main() -> int:
             "uvicorn",
             "app.main:app",
             "--host",
-            "127.0.0.1",
+            host,
             "--port",
-            "8000",
+            str(backend_port),
+            *backend_tls_options,
         ]
         if os.name != "nt":
             backend_command.append("--reload")
-        children.append(start(backend_command, BACKEND))
+        children.append(start(backend_command, BACKEND, environment))
         children.append(
             start(
                 [
                     "node",
                     str(FRONTEND / "node_modules" / "vite" / "bin" / "vite.js"),
                     "--host",
-                    "127.0.0.1",
+                    host,
                     "--port",
                     "5173",
                     "--strictPort",
                 ],
                 FRONTEND,
+                environment,
             )
         )
 
-        print("Frontend: http://127.0.0.1:5173", flush=True)
-        print("Backend:  http://127.0.0.1:8000/api/health", flush=True)
+        print(f"Frontend: {scheme}://{host}:5173/admin", flush=True)
+        print(f"Backend:  {scheme}://{host}:{backend_port}/api/health", flush=True)
         print("Press Ctrl+C to stop both servers.", flush=True)
 
         while True:

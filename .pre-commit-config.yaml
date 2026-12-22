@@ -15,27 +15,25 @@ repos:
   - repo: local
     hooks:
       - id: ruff-check
-        name: Ruff lint
-        entry: uv run --project backend --locked ruff check --config backend/pyproject.toml
+        name: Ruff lint and import fixes
+        entry: uv run --project backend --locked ruff check --fix --config backend/pyproject.toml
         language: unsupported
         files: ^(backend|scripts)/.*\.py$
 
       - id: ruff-format
         name: Ruff format
-        entry: uv run --project backend --locked ruff format --check --config backend/pyproject.toml
+        entry: uv run --project backend --locked ruff format --config backend/pyproject.toml
         language: unsupported
         files: ^(backend|scripts)/.*\.py$
 
       - id: frontend-lint
-        name: Frontend lint
-        entry: npm --prefix frontend run lint
+        name: Frontend lint fixes
+        entry: node frontend/node_modules/eslint/bin/eslint.js --config frontend/eslint.config.js --fix
         language: unsupported
         files: ^frontend/.*\.(js|jsx|ts|tsx)$
-        pass_filenames: false
 
       - id: frontend-format
         name: Frontend format
-        entry: npm --prefix frontend run format:check
+        entry: node frontend/node_modules/prettier/bin/prettier.cjs --write
         language: unsupported
         files: ^frontend/.*\.(ts|tsx)$
-        pass_filenames: false

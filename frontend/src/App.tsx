@@ -1,12 +1,7 @@
-import Box from '@mui/material/Box'
-import Typography from '@mui/material/Typography'
+import { RouterProvider } from 'react-router/dom'
 
-const App = () => {
-  return (
-    <Box>
-      <Typography>Hello World</Typography>
-    </Box>
-  )
-}
+import { router } from './router'
+
+const App = () => <RouterProvider router={router} />
 
 export default App
