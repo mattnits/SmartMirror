@@ -1,14 +1,19 @@
 """Authenticated monitor API and event contract."""
 
+import asyncio
 from collections.abc import Iterator
 from pathlib import Path
+from threading import Event
+from typing import cast
 
 import pytest
 from argon2 import PasswordHasher
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
+from app.hardware.display import Power
 from app.main import app
+from app.services.display import DisplayService
 
 ORIGIN = "http://127.0.0.1:5173"
 PASSWORD = "example-test-password"  # noqa: S105 - dummy test credential
@@ -86,8 +91,20 @@ def test_incorrect_password_does_not_create_session(client: TestClient) -> None:
     assert client.get("/api/auth/session").status_code == 401
 
 
-def test_websocket_sends_current_state_and_changes(client: TestClient) -> None:
+def test_websocket_sends_current_state_and_changes(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     login(client)
+    service = cast(DisplayService, app.state.display_service)
+    disconnected = Event()
+    unsubscribe = service.unsubscribe
+
+    def record_disconnect(updates: asyncio.Queue[Power | None]) -> None:
+        unsubscribe(updates)
+        disconnected.set()
+
+    monkeypatch.setattr(service, "unsubscribe", record_disconnect)
+
     with client.websocket_connect(
         "/api/display/events", headers={"origin": ORIGIN}
     ) as socket:
@@ -97,6 +114,8 @@ def test_websocket_sends_current_state_and_changes(client: TestClient) -> None:
         )
         assert response.status_code == 200
         assert socket.receive_json() == {"type": "display.power", "power": "off"}
+        socket.close()
+        assert disconnected.wait(timeout=1), "WebSocket subscription was not released"
 
 
 def test_websocket_rejects_unauthenticated_client(client: TestClient) -> None:
