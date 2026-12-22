@@ -8,43 +8,82 @@ import { setDisplayPowerState } from '../../api/display'
 import type { DisplayState } from '../../api/types'
 import { LOGIN_ENDPOINT } from '../../urls'
 
+const isDisplayPowerEvent = (
+    value: unknown,
+): value is { type: 'display.power'; power: DisplayState } => {
+    if (typeof value !== 'object' || value === null) return false
+
+    const event = value as Record<string, unknown>
+
+    return (
+        event.type === 'display.power' &&
+        (event.power === 'on' || event.power === 'off' || event.power === 'unknown')
+    )
+}
+
 export const AdminDashboard = () => {
     const navigate = useNavigate()
+    const [powerState, setPowerState] = useState<DisplayState>('unknown')
 
-    const [powerState, setPowerState] = useState<DisplayState>(
-        'unknown' as DisplayState,
-    )
+    const onSocketMessageArrived = useCallback((message: MessageEvent<unknown>) => {
+        if (typeof message.data !== 'string') return
+        try {
+            const event: unknown = JSON.parse(message.data)
+
+            if (isDisplayPowerEvent(event)) {
+                setPowerState(event.power)
+            }
+        } catch {
+            console.warn('Ignoring malformed display event')
+        }
+    }, [])
 
     useEffect(() => {
-        async function checkSession() {
+        let cancelled = false
+        let socket: WebSocket | null = null
+
+        const checkSession = async () => {
             try {
-                const session = await getSession()
-                console.log(session)
+                await getSession()
             } catch {
-                navigate(LOGIN_ENDPOINT)
+                if (!cancelled) navigate(LOGIN_ENDPOINT)
+                return
             }
+            if (cancelled) return
+
+            const scheme = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+            socket = new WebSocket(
+                `${scheme}//${window.location.host}/api/display/events`,
+            )
+
+            socket.addEventListener('message', onSocketMessageArrived)
         }
 
         void checkSession()
-    }, [])
+
+        return () => {
+            socket?.removeEventListener('message', onSocketMessageArrived)
+            cancelled = true
+            socket?.close()
+        }
+    }, [navigate])
 
     const onTogglePower = useCallback(async () => {
         try {
-            let newState: DisplayState = 'on'
-            if (powerState !== 'unknown') {
-                newState = powerState === 'on' ? 'off' : 'on'
-            }
-            const state = await setDisplayPowerState(newState)
+            const nextPower: DisplayState =
+                powerState === 'off' || powerState === 'unknown' ? 'on' : 'off'
+
+            const state = await setDisplayPowerState(nextPower)
             setPowerState(state.power)
-        } catch (err) {
-            console.error(err)
+        } catch (error) {
+            console.error(error)
         }
     }, [powerState])
 
     return (
         <Grid sx={{ width: '100%', height: '100%' }}>
             <Grid>
-                <Button onClick={onTogglePower}>Toggle Power On</Button>
+                <Button onClick={onTogglePower}>Toggle Power</Button>
                 <Grid>
                     <Typography>Power is: {powerState}</Typography>
                 </Grid>
