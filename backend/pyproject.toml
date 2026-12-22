@@ -29,7 +29,7 @@ required-environments = [
 required-version = "==0.13.15"
 
 [build-system]
-requires = ["setuptools>=64"]
+requires = ["setuptools>=84.2.1"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
