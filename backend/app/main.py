@@ -1,12 +1,16 @@
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, Response
+from fastapi.responses import JSONResponse
 
+from app.api.routes.auth import is_allowed_host
 from app.api.routes.auth import router as auth_router
 from app.api.routes.display import router as display_router
+from app.api.routes.mirror import is_loopback_connection
+from app.api.routes.mirror import router as mirror_router
 from app.core.config import Settings, load_settings
 from app.hardware.display import (
     DisplayController,
@@ -79,8 +83,40 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(lifespan=lifespan)
+
+
+@app.middleware("http")
+async def protect_mirror_page(
+    request: Request,
+    call_next: Callable[[Request], Awaitable[Response]],
+) -> Response:
+    if not is_allowed_host(request):
+        return JSONResponse(
+            status_code=400,
+            content={"detail": "Host not allowed"},
+            headers={"Cache-Control": "no-store"},
+        )
+    path = request.url.path
+    is_mirror_path = path == "/mirror" or path.startswith("/mirror/")
+
+    if is_mirror_path and not is_loopback_connection(request):
+        return JSONResponse(
+            status_code=403,
+            content={"detail": "Cannot access mirror from this device"},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    response = await call_next(request)
+
+    if is_mirror_path:
+        response.headers["Cache-Control"] = "no-store"
+
+    return response
+
+
 app.include_router(auth_router)
 app.include_router(display_router)
+app.include_router(mirror_router)
 
 frontend_dist = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 if frontend_dist.is_dir():

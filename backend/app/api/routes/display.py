@@ -11,7 +11,8 @@ from fastapi import (
 )
 from pydantic import BaseModel
 
-from app.api.routes.auth import require_admin, require_origin
+from app.api.routes.auth import is_allowed_host, require_admin, require_origin
+from app.api.routes.mirror import is_loopback_connection
 from app.core.constants import COOKIE_NAME
 from app.hardware.display import DisplayControllerError, Power
 from app.services.auth import SessionService
@@ -40,7 +41,9 @@ def power_response(service: DisplayService) -> PowerResponse:
 
 @router.get("/power")
 async def read_power(request: Request) -> PowerResponse:
-    require_admin(request)
+    if not is_loopback_connection(request):
+        require_admin(request)
+
     return power_response(display_service(request))
 
 
@@ -88,13 +91,20 @@ async def display_events(websocket: WebSocket) -> None:
     allowed = cast(str, websocket.app.state.admin_origin)
     auth = cast(SessionService, websocket.app.state.sessions)
 
-    if websocket.headers.get("origin") != allowed or not auth.is_valid(
-        websocket.cookies.get(COOKIE_NAME)
+    origin_allowed = websocket.headers.get("origin") == allowed
+    is_local = is_loopback_connection(websocket)
+    has_admin_session = auth.is_valid(websocket.cookies.get(COOKIE_NAME))
+
+    if (
+        not is_allowed_host(websocket)
+        or not origin_allowed
+        or not (is_local or has_admin_session)
     ):
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
 
     await websocket.accept()
+
     service = cast(DisplayService, websocket.app.state.display_service)
     updates = service.subscribe()
 

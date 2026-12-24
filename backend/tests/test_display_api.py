@@ -16,6 +16,7 @@ from app.main import app
 from app.services.display import DisplayService
 
 ORIGIN = "http://127.0.0.1:5173"
+EVENTS_URL = "ws://127.0.0.1:5173/api/display/events"
 PASSWORD = "example-test-password"  # noqa: S105 - dummy test credential
 TEST_HASHER = PasswordHasher(time_cost=1, memory_cost=1024, parallelism=1)
 
@@ -29,7 +30,7 @@ def client(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[TestClie
     )
     monkeypatch.setenv("CREDENTIALS_DIRECTORY", str(tmp_path))
     monkeypatch.delenv("SMART_MIRROR_ADMIN_PASSWORD", raising=False)
-    with TestClient(app) as test_client:
+    with TestClient(app, base_url=ORIGIN, client=("192.0.2.25", 51000)) as test_client:
         yield test_client
 
 
@@ -105,9 +106,7 @@ def test_websocket_sends_current_state_and_changes(
 
     monkeypatch.setattr(service, "unsubscribe", record_disconnect)
 
-    with client.websocket_connect(
-        "/api/display/events", headers={"origin": ORIGIN}
-    ) as socket:
+    with client.websocket_connect(EVENTS_URL, headers={"origin": ORIGIN}) as socket:
         assert socket.receive_json() == {"type": "display.power", "power": "on"}
         response = client.put(
             "/api/display/power", json={"power": "off"}, headers={"origin": ORIGIN}
@@ -121,6 +120,6 @@ def test_websocket_sends_current_state_and_changes(
 def test_websocket_rejects_unauthenticated_client(client: TestClient) -> None:
     with (
         pytest.raises(WebSocketDisconnect),
-        client.websocket_connect("/api/display/events", headers={"origin": ORIGIN}),
+        client.websocket_connect(EVENTS_URL, headers={"origin": ORIGIN}),
     ):
         pass

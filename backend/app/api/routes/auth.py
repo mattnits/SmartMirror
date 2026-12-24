@@ -1,7 +1,9 @@
 from typing import cast
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel
+from starlette.requests import HTTPConnection
 
 from app.core.constants import COOKIE_NAME, SESSION_AGE_SECONDS
 from app.services.auth import SessionService
@@ -26,6 +28,14 @@ def require_origin(request: Request) -> None:
 def require_admin(request: Request) -> None:
     if not sessions(request).is_valid(request.cookies.get(COOKIE_NAME)):
         raise HTTPException(status_code=401, detail="Authentication required")
+
+
+def is_allowed_host(connection: HTTPConnection) -> bool:
+    allowed_origin = cast(str, connection.app.state.admin_origin)
+    allowed_host = urlsplit(allowed_origin).netloc.lower()
+    host_headers = connection.headers.getlist("host")
+
+    return len(host_headers) == 1 and host_headers[0].lower() == allowed_host
 
 
 @router.post("/login")
