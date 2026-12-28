@@ -61,3 +61,26 @@ test('shows an error and stays on login when the password is rejected', async ()
     ).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeTruthy();
 });
+
+test('shows the retry interval when login attempts are throttled', async () => {
+    vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue(
+            new Response(JSON.stringify({ detail: 'Too many login attempts' }), {
+                status: 429,
+                headers: { 'Retry-After': '60' },
+            }),
+        ),
+    );
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    renderLogin();
+    fireEvent.change(screen.getByLabelText('Admin password'), {
+        target: { value: 'example-test-password' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    expect(
+        await screen.findByText('Too many sign-in attempts. Try again in 60 seconds.'),
+    ).toBeTruthy();
+    expect(screen.queryByText('Admin dashboard')).toBeNull();
+});

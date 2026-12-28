@@ -24,6 +24,8 @@ SMART_MIRROR_WLOPM_BINARY_PATH = "/usr/bin/wlopm"
 
 # Authentication
 SESSION_AGE_SECONDS = 12 * 60 * 60
+LOGIN_ATTEMPT_LIMIT = 5
+LOGIN_ATTEMPT_WINDOW_SECONDS = 60
 
 # API
 COOKIE_NAME = "smartmirror_session"

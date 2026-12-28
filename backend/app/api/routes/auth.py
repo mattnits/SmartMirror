@@ -6,7 +6,7 @@ from pydantic import BaseModel
 from starlette.requests import HTTPConnection
 
 from app.core.constants import COOKIE_NAME, SESSION_AGE_SECONDS
-from app.services.auth import SessionService
+from app.services.auth import LoginRateLimitError, SessionService
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -50,7 +50,15 @@ async def login(
     if not auth.configured:
         raise HTTPException(status_code=503, detail="Admin login is not configured")
 
-    token = await auth.login(credentials.password)
+    try:
+        token = await auth.login(credentials.password)
+    except LoginRateLimitError as exc:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many login attempts",
+            headers={"Retry-After": str(exc.retry_after)},
+        ) from exc
+
     if token is None:
         raise HTTPException(status_code=401, detail="Invalid credentials")
 

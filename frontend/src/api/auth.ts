@@ -14,7 +14,7 @@ export async function getSession(signal?: AbortSignal): Promise<void> {
     }
 }
 
-export async function attemptSignIn(password: string): Promise<Response> {
+export async function attemptSignIn(password: string): Promise<void> {
     const response = await fetch(API_LOGIN_PATH, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -22,12 +22,21 @@ export async function attemptSignIn(password: string): Promise<Response> {
         body: JSON.stringify({ password }),
     });
 
-    if (!response.ok) {
-        if (response.status === 401) {
-            throw new Error(`Incorrect password, please try again`);
+    if (response.ok) return;
+    if (response.status === 401) {
+        throw new Error('Incorrect password, please try again');
+    }
+    if (response.status === 429) {
+        const retryAfter = Number(response.headers.get('Retry-After'));
+
+        if (Number.isInteger(retryAfter) && retryAfter > 0) {
+            throw new Error(
+                `Too many sign-in attempts. Try again in ${retryAfter} seconds.`,
+            );
         }
-        throw new Error(`HTTP error: ${response.status}`);
+
+        throw new Error('Too many sign-in attempts. Please try again shortly.');
     }
 
-    return response.json();
+    throw new Error(`HTTP error: ${response.status}`);
 }

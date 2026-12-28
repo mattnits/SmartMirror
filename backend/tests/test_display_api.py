@@ -1,18 +1,22 @@
 """Authenticated monitor API and event contract."""
 
 import asyncio
+import time
 from collections.abc import Iterator
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from pathlib import Path
 from threading import Event
 from typing import cast
+from unittest.mock import Mock
 
 import pytest
 from argon2 import PasswordHasher
+from argon2.exceptions import VerifyMismatchError
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from app.hardware.display import Power
+from app.hardware.display import DisplayControllerError, Power
+from app.hardware.mock_display import MockDisplayController
 from app.main import app
 from app.services.display import DisplayService
 
@@ -91,6 +95,25 @@ def test_incorrect_password_does_not_create_session(client: TestClient) -> None:
     )
     assert response.status_code == 401
     assert client.get("/api/auth/session").status_code == 401
+
+
+def test_failed_power_command_returns_503_and_preserves_confirmed_state(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    login(client)
+    assert client.get("/api/display/power").json() == {"power": "on"}
+
+    async def fail_command(self: MockDisplayController, power: Power) -> None:
+        raise DisplayControllerError("simulated hardware failure")
+
+    monkeypatch.setattr(MockDisplayController, "set_power", fail_command)
+    response = client.put(
+        "/api/display/power", json={"power": "off"}, headers={"origin": ORIGIN}
+    )
+
+    assert response.status_code == 503
+    assert response.json() == {"detail": "Display command failed"}
+    assert client.get("/api/display/power").json() == {"power": "on"}
 
 
 def test_password_verification_does_not_block_other_requests(
@@ -211,3 +234,97 @@ def test_expiry_closes_idle_lan_admin_websocket_without_another_request(
         with pytest.raises(WebSocketDisconnect) as closed:
             socket.receive_json()
         assert closed.value.code == 1008
+
+
+def test_login_limit_rejects_before_verifying_another_password(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    verify = Mock(side_effect=VerifyMismatchError("test password mismatch"))
+    monkeypatch.setattr(PasswordHasher, "verify", verify)
+
+    for _ in range(5):
+        response = client.post(
+            "/api/auth/login",
+            json={"password": "incorrect"},
+            headers={"origin": ORIGIN},
+        )
+        assert response.status_code == 401
+
+    response = client.post(
+        "/api/auth/login", json={"password": PASSWORD}, headers={"origin": ORIGIN}
+    )
+    assert response.status_code == 429
+    assert 1 <= int(response.headers["retry-after"]) <= 60
+    assert verify.call_count == 5
+    assert client.get("/api/health").status_code == 200
+    assert client.get("/api/auth/session").status_code == 401
+
+
+def test_login_allowance_recovers_at_the_window_boundary(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = [time.monotonic()]
+    monkeypatch.setattr("app.services.auth.time.monotonic", lambda: clock[0])
+
+    for _ in range(5):
+        response = client.post(
+            "/api/auth/login",
+            json={"password": "incorrect"},
+            headers={"origin": ORIGIN},
+        )
+        assert response.status_code == 401
+
+    response = client.post(
+        "/api/auth/login", json={"password": PASSWORD}, headers={"origin": ORIGIN}
+    )
+    assert response.status_code == 429
+    assert response.headers["retry-after"] == "60"
+
+    clock[0] += 59.25
+    response = client.post(
+        "/api/auth/login", json={"password": PASSWORD}, headers={"origin": ORIGIN}
+    )
+    assert response.status_code == 429
+    assert response.headers["retry-after"] == "1"
+
+    clock[0] += 0.75
+    response = client.post(
+        "/api/auth/login", json={"password": PASSWORD}, headers={"origin": ORIGIN}
+    )
+    assert response.status_code == 200
+
+
+def test_concurrent_login_burst_reserves_allowance_before_verification(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    release = Event()
+
+    def blocked_verify(*args: object) -> bool:
+        release.wait(timeout=5)
+        return True
+
+    verify = Mock(side_effect=blocked_verify)
+    monkeypatch.setattr(PasswordHasher, "verify", verify)
+
+    with ThreadPoolExecutor(max_workers=6) as executor:
+        requests = [
+            executor.submit(
+                client.post,
+                "/api/auth/login",
+                json={"password": PASSWORD},
+                headers={"origin": ORIGIN},
+            )
+            for _ in range(6)
+        ]
+        try:
+            completed, _ = wait(requests, timeout=2, return_when=FIRST_COMPLETED)
+            assert completed, (
+                "The excess request must be rejected before hashing finishes"
+            )
+            assert all(request.result().status_code == 429 for request in completed)
+        finally:
+            release.set()
+            responses = [request.result(timeout=2) for request in requests]
+
+    assert sorted(response.status_code for response in responses) == [200] * 5 + [429]
+    assert verify.call_count == 5

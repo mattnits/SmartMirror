@@ -1,8 +1,11 @@
 """Acceptance criteria for direct loopback mirror access and LAN administration."""
 
+import asyncio
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from threading import Event
+from typing import cast
 
 import pytest
 from argon2 import PasswordHasher
@@ -10,7 +13,9 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from app.core.constants import COOKIE_NAME, SESSION_AGE_SECONDS
+from app.hardware.display import Power
 from app.main import app
+from app.services.display import DisplayService
 
 ORIGIN = "https://mirror.test:8443"
 EVENTS_URL = "wss://mirror.test:8443/api/display/events"
@@ -97,12 +102,25 @@ def test_lan_cannot_pass_client_navigation_access_check(authenticated: bool) -> 
         assert client.get("/api/mirror/access").status_code == 403
 
 
-def test_loopback_websocket_receives_initial_snapshot_without_admin_cookie() -> None:
-    with (
-        connect(("127.0.0.1", 51000)) as client,
-        client.websocket_connect(EVENTS_URL, headers={"origin": ORIGIN}) as socket,
-    ):
-        assert socket.receive_json() == {"type": "display.power", "power": "on"}
+def test_loopback_websocket_receives_initial_snapshot_without_admin_cookie(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with connect(("127.0.0.1", 51000)) as client:
+        service = cast(DisplayService, app.state.display_service)
+        released = Event()
+        unsubscribe = service.unsubscribe
+
+        def record_release(updates: asyncio.Queue[Power | None]) -> None:
+            unsubscribe(updates)
+            released.set()
+
+        monkeypatch.setattr(service, "unsubscribe", record_release)
+        with client.websocket_connect(EVENTS_URL, headers={"origin": ORIGIN}) as socket:
+            assert socket.receive_json() == {"type": "display.power", "power": "on"}
+            socket.close()
+            assert released.wait(timeout=1), (
+                "Local display subscription was not released"
+            )
 
 
 @pytest.mark.parametrize("headers", [{}, {"origin": "https://untrusted.test"}])
