@@ -1,98 +1,145 @@
-import { Typography } from '@mui/material'
-import Button from '@mui/material/Button'
-import Grid from '@mui/material/Grid'
-import { useCallback, useEffect, useState } from 'react'
-import { useNavigate } from 'react-router'
-import { getSession } from '../../api/auth'
-import { setDisplayPowerState } from '../../api/display'
-import { ApiError } from '../../api/errors'
-import type { DisplayState } from '../../api/types'
-import { LOGIN_ENDPOINT } from '../../urls'
+import { Alert, Typography } from '@mui/material';
+import Button from '@mui/material/Button';
+import Grid from '@mui/material/Grid';
+import { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router';
 
-const isDisplayPowerEvent = (
-    value: unknown,
-): value is { type: 'display.power'; power: DisplayState } => {
-    if (typeof value !== 'object' || value === null) return false
+import { getSession } from '../../api/auth';
+import { setDisplayPowerState } from '../../api/display';
+import { ApiError } from '../../api/errors';
+import { useDisplayPower } from '../../hooks/useDisplayPower';
+import { LOGIN_ENDPOINT } from '../../urls';
 
-    const event = value as Record<string, unknown>
-
-    return (
-        event.type === 'display.power' &&
-        (event.power === 'on' || event.power === 'off' || event.power === 'unknown')
-    )
-}
+const connectionLabels = {
+    connecting: 'Connecting…',
+    connected: 'Connected',
+    reconnecting: 'Reconnecting…',
+    denied: 'Display connection denied',
+};
 
 export const AdminDashboard = () => {
-    const navigate = useNavigate()
-    const [powerState, setPowerState] = useState<DisplayState>('unknown')
+    const navigate = useNavigate();
+    const [authenticated, setAuthenticated] = useState(false);
+    const [submitting, setSubmitting] = useState(false);
+    const [errorMessage, setErrorMessage] = useState('');
+    const [sessionError, setSessionError] = useState('');
+    const [sessionCheckAttempt, setSessionCheckAttempt] = useState(0);
 
-    const onSocketMessageArrived = useCallback((message: MessageEvent<unknown>) => {
-        if (typeof message.data !== 'string') return
-        try {
-            const event: unknown = JSON.parse(message.data)
-
-            if (isDisplayPowerEvent(event)) {
-                setPowerState(event.power)
-            }
-        } catch {
-            console.warn('Ignoring malformed display event')
-        }
-    }, [])
+    const { powerState, connectionState, setPowerState } =
+        useDisplayPower(authenticated);
 
     useEffect(() => {
-        let cancelled = false
-        let socket: WebSocket | null = null
+        let controller: AbortController | undefined;
 
-        const checkSession = async () => {
+        async function checkSession() {
+            controller?.abort();
+
+            const currentController = new AbortController();
+            controller = currentController;
             try {
-                await getSession()
-            } catch {
-                if (!cancelled) navigate(LOGIN_ENDPOINT)
-                return
+                await getSession(currentController.signal);
+                if (currentController.signal.aborted) return;
+
+                setAuthenticated(true);
+                setSessionError('');
+            } catch (error) {
+                if (currentController.signal.aborted) return;
+
+                if (error instanceof ApiError && error.status === 401) {
+                    setAuthenticated(false);
+                    navigate(LOGIN_ENDPOINT, { replace: true });
+                    return;
+                }
+                setSessionError('Unable to verify your session. Please retry.');
             }
-            if (cancelled) return
-
-            const scheme = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-            socket = new WebSocket(
-                `${scheme}//${window.location.host}/api/display/events`,
-            )
-
-            socket.addEventListener('message', onSocketMessageArrived)
         }
 
-        void checkSession()
+        void checkSession();
+        window.addEventListener('focus', checkSession);
 
         return () => {
-            socket?.removeEventListener('message', onSocketMessageArrived)
-            cancelled = true
-            socket?.close()
-        }
-    }, [navigate])
+            controller?.abort();
+            window.removeEventListener('focus', checkSession);
+        };
+    }, [navigate, connectionState, sessionCheckAttempt]);
 
     const onTogglePower = useCallback(async () => {
-        try {
-            const nextPower: DisplayState =
-                powerState === 'off' || powerState === 'unknown' ? 'on' : 'off'
+        if (
+            !authenticated ||
+            sessionError ||
+            connectionState !== 'connected' ||
+            submitting
+        ) {
+            return;
+        }
+        setSubmitting(true);
+        setErrorMessage('');
 
-            const state = await setDisplayPowerState(nextPower)
-            setPowerState(state.power)
+        try {
+            const nextPower = powerState === 'on' ? 'off' : 'on';
+            const result = await setDisplayPowerState(nextPower);
+            setPowerState(result.power);
         } catch (error) {
             if (error instanceof ApiError && error.status === 401) {
-                navigate(LOGIN_ENDPOINT, { replace: true })
-                return
+                setAuthenticated(false);
+                navigate(LOGIN_ENDPOINT, { replace: true });
+                return;
             }
-            console.error(error)
+            setErrorMessage('Could not change display power. Please try again.');
+        } finally {
+            setSubmitting(false);
         }
-    }, [powerState])
+    }, [
+        authenticated,
+        connectionState,
+        navigate,
+        powerState,
+        setPowerState,
+        sessionError,
+        submitting,
+    ]);
 
     return (
         <Grid sx={{ width: '100%', height: '100%' }}>
-            <Grid>
-                <Button onClick={onTogglePower}>Toggle Power</Button>
-                <Grid>
-                    <Typography>Power is: {powerState}</Typography>
-                </Grid>
-            </Grid>
+            {sessionError && (
+                <Alert
+                    severity="error"
+                    action={
+                        <Button
+                            color="inherit"
+                            onClick={() =>
+                                setSessionCheckAttempt((attempt) => attempt + 1)
+                            }
+                        >
+                            Retry
+                        </Button>
+                    }
+                >
+                    {sessionError}
+                </Alert>
+            )}
+            {errorMessage && <Alert severity="error">{errorMessage}</Alert>}
+
+            <Button
+                onClick={onTogglePower}
+                disabled={
+                    !authenticated ||
+                    Boolean(sessionError) ||
+                    connectionState !== 'connected' ||
+                    submitting
+                }
+            >
+                Toggle Power
+            </Button>
+
+            <Typography>Power is: {powerState}</Typography>
+            {!sessionError && (
+                <Typography>
+                    {authenticated
+                        ? connectionLabels[connectionState]
+                        : 'Checking session…'}
+                </Typography>
+            )}
         </Grid>
-    )
-}
+    );
+};

@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import ipaddress
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -116,25 +117,111 @@ def stop(children: list[subprocess.Popen[bytes]]) -> None:
             child.wait()
 
 
+def run_direct_https(
+    environment: dict[str, str],
+    tls_override: Path | None,
+) -> int:
+    tls = tls_directory(tls_override)
+
+    if tls_override is None:
+        tls = tls / "windows-local"
+
+    tls = tls.resolve()
+    certificate = tls / "windows.crt"
+    private_key = tls / "windows.key"
+
+    for path in (certificate, private_key):
+        if not path.is_file():
+            raise ValueError(f"Missing TLS file: {path}")
+
+    npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")
+    if npm is None:
+        raise ValueError("npm was not found. Check your Node.js installation.")
+
+    environment["SMART_MIRROR_ADMIN_ORIGIN"] = "https://localhost:8443"
+
+    build = subprocess.run(
+        [npm, "run", "build"],
+        cwd=FRONTEND,
+        env=environment,
+        check=False,
+    )
+    if build.returncode != 0:
+        return build.returncode
+
+    command = [
+        sys.executable,
+        "-m",
+        "uvicorn",
+        "app.main:app",
+        "--host",
+        "0.0.0.0",  # noqa: S104 - intentional bind for direct HTTPS serving
+        "--port",
+        "8443",
+        "--workers",
+        "1",
+        "--no-proxy-headers",
+        "--ssl-certfile",
+        str(certificate),
+        "--ssl-keyfile",
+        str(private_key),
+    ]
+
+    process = start(command, BACKEND, environment)
+
+    print("Mirror: https://localhost:8443/mirror", flush=True)
+    print("Admin:  https://localhost:8443/admin", flush=True)
+    print("Press Ctrl+C to stop.", flush=True)
+
+    try:
+        return process.wait()
+    except KeyboardInterrupt:
+        return 0
+    finally:
+        stop([process])
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Start the Smart Mirror dev servers")
+    parser = argparse.ArgumentParser(description="Start Smart Mirror")
+
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument(
+        "--lan-https",
+        action="store_true",
+        help="Serve Vite and the API over LAN HTTPS",
+    )
+    modes.add_argument(
+        "--direct-https",
+        action="store_true",
+        help="Build React and serve it directly through FastAPI over HTTPS",
+    )
+
     parser.add_argument(
-        "--lan-https", action="store_true", help="Serve Vite and the API over LAN HTTPS"
+        "--host",
+        help="LAN IPv4 address (defaults to backend/.env.lan)",
     )
     parser.add_argument(
-        "--host", help="LAN IPv4 address (defaults to backend/.env.lan)"
-    )
-    parser.add_argument(
-        "--tls-dir", type=Path, help="Directory with the local TLS files"
+        "--tls-dir",
+        type=Path,
+        help="Directory with the TLS files",
     )
     args = parser.parse_args(argv)
 
-    if not args.lan_https and (args.host or args.tls_dir):
-        parser.error("--host and --tls-dir require --lan-https")
+    if args.host and not args.lan_https:
+        parser.error("--host requires --lan-https")
+
+    if args.tls_dir and not (args.lan_https or args.direct_https):
+        parser.error("--tls-dir requires --lan-https or --direct-https")
 
     environment = os.environ.copy()
     for name, value in read_env_file(BACKEND / ".env").items():
         environment.setdefault(name, value)
+
+    if args.direct_https:
+        try:
+            return run_direct_https(environment, args.tls_dir)
+        except (ValueError, OSError) as exc:
+            parser.error(str(exc))
 
     host = "127.0.0.1"
     backend_port = 8000

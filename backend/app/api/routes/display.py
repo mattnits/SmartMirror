@@ -64,20 +64,6 @@ async def set_power(
     return power_response(service)
 
 
-async def send_updates(
-    websocket: WebSocket,
-    updates: asyncio.Queue[Power | None],
-) -> None:
-    while True:
-        power = await updates.get()
-        await websocket.send_json(
-            {
-                "type": "display.power",
-                "power": power.value if power is not None else "unknown",
-            }
-        )
-
-
 async def wait_for_disconnect(websocket: WebSocket) -> None:
     try:
         while True:
@@ -86,14 +72,36 @@ async def wait_for_disconnect(websocket: WebSocket) -> None:
         pass
 
 
+async def send_updates(
+    websocket: WebSocket,
+    updates: asyncio.Queue[Power | None],
+    *,
+    auth: SessionService,
+    token: str | None,
+    is_local: bool,
+) -> None:
+    while True:
+        power = await updates.get()
+        if not is_local and not auth.is_valid(token):
+            return
+
+        await websocket.send_json(
+            {
+                "type": "display.power",
+                "power": power.value if power is not None else "unknown",
+            }
+        )
+
+
 @router.websocket("/events")
 async def display_events(websocket: WebSocket) -> None:
     allowed = cast(str, websocket.app.state.admin_origin)
     auth = cast(SessionService, websocket.app.state.sessions)
+    token = websocket.cookies.get(COOKIE_NAME)
 
     origin_allowed = websocket.headers.get("origin") == allowed
     is_local = is_loopback_connection(websocket)
-    has_admin_session = auth.is_valid(websocket.cookies.get(COOKIE_NAME))
+    has_admin_session = auth.is_valid(token)
 
     if (
         not is_allowed_host(websocket)
@@ -108,13 +116,45 @@ async def display_events(websocket: WebSocket) -> None:
     service = cast(DisplayService, websocket.app.state.display_service)
     updates = service.subscribe()
 
-    sender = asyncio.create_task(send_updates(websocket, updates))
+    sender = asyncio.create_task(
+        send_updates(
+            websocket,
+            updates,
+            auth=auth,
+            token=token,
+            is_local=is_local,
+        )
+    )
+
     receiver = asyncio.create_task(wait_for_disconnect(websocket))
+    tasks: set[asyncio.Task[None]] = {sender, receiver}
+
+    if not is_local:
+        session_waiter = asyncio.create_task(auth.wait_until_invalid(token))
+        tasks.add(session_waiter)
+
+    disconnected = False
 
     try:
-        await asyncio.wait({sender, receiver}, return_when=asyncio.FIRST_COMPLETED)
+        done, _ = await asyncio.wait(
+            tasks,
+            return_when=asyncio.FIRST_COMPLETED,
+        )
+        disconnected = receiver in done
+
+        for task in done:
+            task.result()
+    except WebSocketDisconnect:
+        disconnected = True
     finally:
-        sender.cancel()
-        receiver.cancel()
-        await asyncio.gather(sender, receiver, return_exceptions=True)
+        for task in tasks:
+            task.cancel()
+
+        await asyncio.gather(*tasks, return_exceptions=True)
         service.unsubscribe(updates)
+
+    if not disconnected and not is_local and not auth.is_valid(token):
+        await websocket.close(
+            code=status.WS_1008_POLICY_VIOLATION,
+            reason="Authentication required",
+        )

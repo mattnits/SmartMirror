@@ -1,8 +1,8 @@
 export class ApiError extends Error {
-    public readonly status: number
+    public readonly status: number;
 
     constructor(status: number) {
-        super(`HTTP error: ${status}`)
-        this.status = status
+        super(`HTTP error: ${status}`);
+        this.status = status;
     }
 }

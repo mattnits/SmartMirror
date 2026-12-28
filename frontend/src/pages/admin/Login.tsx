@@ -1,29 +1,38 @@
-import Box from '@mui/material/Box'
-import Button from '@mui/material/Button'
-import Paper from '@mui/material/Paper'
-import Stack from '@mui/material/Stack'
-import TextField from '@mui/material/TextField'
-import Typography from '@mui/material/Typography'
-import { useCallback, useState } from 'react'
-import { useNavigate } from 'react-router'
-import { attemptSignIn } from '../../api/auth'
-import { ADMIN_ENDPOINT } from '../../urls'
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import Paper from '@mui/material/Paper';
+import Stack from '@mui/material/Stack';
+import TextField from '@mui/material/TextField';
+import Typography from '@mui/material/Typography';
+import { useCallback, useState, type KeyboardEvent } from 'react';
+import { useNavigate } from 'react-router';
+import { attemptSignIn } from '../../api/auth';
+import { ADMIN_ENDPOINT } from '../../urls';
 
 export function Login() {
-    const [password, setPassword] = useState<string>('')
-    const [error, setError] = useState<string>('')
+    const [password, setPassword] = useState<string>('');
+    const [error, setError] = useState<string>('');
 
-    const navigate = useNavigate()
+    const navigate = useNavigate();
 
     const onSignIn = useCallback(async () => {
         try {
-            await attemptSignIn(password)
-            navigate(ADMIN_ENDPOINT)
+            await attemptSignIn(password);
+            navigate(ADMIN_ENDPOINT);
         } catch (err) {
-            console.error(err)
-            setError(err instanceof Error ? err.message : 'Sign in failed')
+            console.error(err);
+            setError(err instanceof Error ? err.message : 'Sign in failed');
         }
-    }, [password])
+    }, [password]);
+
+    const onKeyDown = useCallback(
+        (e: KeyboardEvent<HTMLDivElement>) => {
+            if (e.code === 'Enter') {
+                onSignIn();
+            }
+        },
+        [onSignIn],
+    );
 
     return (
         <Box
@@ -64,6 +73,7 @@ export function Login() {
                         fullWidth
                         onChange={(e) => setPassword(e.target.value)}
                         sx={{ my: '0 !important' }}
+                        onKeyDown={onKeyDown}
                     />
 
                     <Button
@@ -78,5 +88,5 @@ export function Login() {
                 </Stack>
             </Paper>
         </Box>
-    )
+    );
 }

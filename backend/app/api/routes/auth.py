@@ -50,7 +50,7 @@ async def login(
     if not auth.configured:
         raise HTTPException(status_code=503, detail="Admin login is not configured")
 
-    token = auth.login(credentials.password)
+    token = await auth.login(credentials.password)
     if token is None:
         raise HTTPException(status_code=401, detail="Invalid credentials")
 

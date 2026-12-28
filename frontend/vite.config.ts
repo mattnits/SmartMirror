@@ -1,12 +1,12 @@
-import react from '@vitejs/plugin-react'
-import { readFileSync } from 'node:fs'
-import { defineConfig } from 'vitest/config'
+import react from '@vitejs/plugin-react';
+import { readFileSync } from 'node:fs';
+import { defineConfig } from 'vitest/config';
 
-const certFile = process.env.SMART_MIRROR_TLS_CERT
-const keyFile = process.env.SMART_MIRROR_TLS_KEY
+const certFile = process.env.SMART_MIRROR_TLS_CERT;
+const keyFile = process.env.SMART_MIRROR_TLS_KEY;
 
 if (Boolean(certFile) !== Boolean(keyFile)) {
-    throw new Error('Set both SMART_MIRROR_TLS_CERT and SMART_MIRROR_TLS_KEY')
+    throw new Error('Set both SMART_MIRROR_TLS_CERT and SMART_MIRROR_TLS_KEY');
 }
 // https://vite.dev/config/
 export default defineConfig({
@@ -37,4 +37,4 @@ export default defineConfig({
             exclude: ['src/**/*.test.{ts,tsx}'],
         },
     },
-})
+});

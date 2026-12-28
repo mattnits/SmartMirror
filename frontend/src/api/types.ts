@@ -1,1 +1,1 @@
-export type DisplayState = 'on' | 'off' | 'unknown'
+export type DisplayState = 'on' | 'off' | 'unknown';

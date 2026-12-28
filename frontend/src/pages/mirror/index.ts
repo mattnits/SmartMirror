@@ -1,1 +1,1 @@
-export * from './MirrorDashboard'
+export * from './MirrorDashboard';
